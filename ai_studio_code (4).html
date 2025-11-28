@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>微光 Glimmer - 生命倒计时</title>
+    <!-- 引入农历转换库 -->
+    <script src="https://cdn.jsdelivr.net/npm/lunar-javascript/lunar.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #050505;
+            --glass-bg: rgba(22, 22, 22, 0.85);
+            --border-color: rgba(255, 255, 255, 0.15);
+            --text-main: #e0e0e0;
+            --text-dim: #888;
+            --accent: #fff;
+            --glow: rgba(255, 255, 255, 0.15);
+        }
+
+        body {
+            font-family: 'Georgia', 'Songti SC', 'SimSun', serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            margin: 0;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        /* 增加一点微光的氛围感 */
+        #canvas-bg {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%; z-index: -1;
+        }
+
+        .container {
+            position: relative;
+            width: 85%;
+            max-width: 500px;
+            text-align: center;
+            background: var(--glass-bg);
+            padding: 45px 30px;
+            border-radius: 8px;
+            box-shadow: 0 20px 70px rgba(0,0,0,0.95);
+            border: 1px solid var(--border-color);
+            backdrop-filter: blur(15px);
+            opacity: 0;
+            transition: opacity 1s ease;
+        }
+        
+        .container.loaded { opacity: 1; }
+
+        h1 {
+            font-weight: normal;
+            letter-spacing: 10px;
+            margin: 0 0 5px 0;
+            text-transform: uppercase;
+            font-size: 2.2rem;
+            color: var(--accent);
+            text-shadow: 0 0 20px rgba(255,255,255,0.4); /* 微光效果 */
+        }
+
+        .subtitle {
+            font-size: 0.75rem;
+            color: #777;
+            margin-bottom: 35px;
+            letter-spacing: 4px;
+            text-transform: uppercase;
+            font-family: 'Arial', sans-serif;
+            border-bottom: 1px solid #333;
+            display: inline-block;
+            padding-bottom: 15px;
+        }
+
+        /* 开关样式 */
+        .calendar-toggle {
+            display: flex;
+            justify-content: center;
+            gap: 25px;
+            margin-bottom: 25px;
+        }
+
+        .radio-label {
+            cursor: pointer;
+            font-size: 0.95rem;
+            color: var(--text-dim);
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .radio-label:hover { color: #bbb; }
+        .radio-label input { display: none; }
+        
+        .radio-icon {
+            width: 14px; height: 14px;
+            border: 1px solid var(--text-dim);
+            border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            transition: border-color 0.3s;
+        }
+        .radio-icon::after {
+            content: ""; width: 8px; height: 8px;
+            background: var(--accent); border-radius: 50%;
+            transform: scale(0); transition: transform 0.2s;
+            box-shadow: 0 0 10px #fff;
+        }
+        .radio-label input:checked + .radio-icon { border-color: var(--accent); }
+        .radio-label input:checked + .radio-icon::after { transform: scale(1); }
+        .radio-label input:checked ~ span { color: var(--accent); text-shadow: 0 0 10px rgba(255,255,255,0.3); }
+
+        /* 输入框区域 */
+        .input-wrapper {
+            margin-bottom: 25px;
+            text-align: left;
+            width: 90%;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 0.85rem;
+            color: var(--text-dim);
+            letter-spacing: 1px;
+        }
+
+        /* 混合输入框 */
+        .hybrid-input-group {
+            position: relative;
+            display: flex;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid #444;
+            border-radius: 4px;
+            transition: all 0.3s;
+        }
+        .hybrid-input-group:focus-within {
+            border-color: #aaa;
+            background: rgba(255, 255, 255, 0.1);
+            box-shadow: 0 0 15px rgba(255,255,255,0.05);
+        }
+
+        input[type="text"].date-text-input {
+            background: transparent; border: none;
+            color: var(--text-main); padding: 12px;
+            flex-grow: 1; font-family: inherit; font-size: 1.1rem;
+            outline: none; text-align: center; letter-spacing: 1px;
+        }
+
+        .picker-trigger {
+            position: relative; width: 44px; height: 100%;
+            display: flex; align-items: center; justify-content: center;
+            border-left: 1px solid #333; cursor: pointer;
+        }
+        .picker-trigger:hover { background: rgba(255,255,255,0.1); }
+        .picker-trigger:hover .calendar-icon-svg { fill: #fff; }
+
+        .calendar-icon-svg {
+            width: 20px; height: 20px; fill: #777; transition: fill 0.3s; pointer-events: none;
+        }
+
+        input[type="date"].hidden-picker {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            opacity: 0; cursor: pointer;
+        }
+
+        input[type="number"] {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid #444; color: var(--text-main);
+            padding: 12px; width: 100%; box-sizing: border-box;
+            font-family: inherit; font-size: 1.1rem;
+            border-radius: 4px; outline: none; text-align: center;
+            transition: all 0.3s;
+        }
+        input[type="number"]:focus {
+            border-color: #aaa; background: rgba(255, 255, 255, 0.1);
+        }
+
+        /* 按钮 */
+        button {
+            background: var(--text-main); color: #000;
+            border: none; padding: 14px 40px; margin-top: 25px;
+            cursor: pointer; font-family: sans-serif;
+            letter-spacing: 3px; font-weight: 600;
+            text-transform: uppercase; font-size: 0.85rem;
+            border-radius: 4px; transition: all 0.3s;
+        }
+        button:hover {
+            background: #fff; transform: translateY(-2px);
+            box-shadow: 0 0 25px rgba(255,255,255,0.3);
+        }
+        button.btn-outline {
+            background: transparent; border: 1px solid #555; color: #888;
+        }
+        button.btn-outline:hover {
+            border-color: #aaa; color: #ccc; background: rgba(255,255,255,0.05);
+        }
+
+        /* 结果页 */
+        .result-group { margin-bottom: 40px; position: relative; }
+        .group-title { font-size: 0.8rem; color: #666; text-transform: uppercase; letter-spacing: 2px; margin-bottom: 10px; }
+        .main-stat { font-size: 1.7rem; margin-bottom: 5px; color: var(--accent); text-shadow: 0 0 10px rgba(255,255,255,0.2); }
+        .sub-stat { font-size: 0.95rem; color: #888; font-style: italic; }
+        .unit-cn { font-size: 0.6em; margin: 0 3px; color: #777; }
+        
+        .ticker-box { margin-top: 30px; padding-top: 20px; border-top: 1px solid #222; color: #444; font-size: 0.8rem; }
+        #ticker { color: #888; font-family: 'Courier New', monospace; font-weight: bold; margin-left: 5px; }
+
+        .quote {
+            margin-top: 35px; font-size: 0.9rem; color: #888; font-style: italic;
+            line-height: 1.6; min-height: 3em;
+        }
+
+        .hidden { display: none; }
+        .error { color: #cf5c5c; font-size: 0.8rem; margin-top: 10px; min-height: 1.2em; }
+    </style>
+</head>
+<body>
+
+    <canvas id="canvas-bg"></canvas>
+
+    <div class="container" id="main-container">
+        <!-- 设置面板 -->
+        <div id="setup-panel">
+            <h1>微 光</h1>
+            <div class="subtitle">Glimmer & Time</div>
+            
+            <div class="calendar-toggle">
+                <label class="radio-label">
+                    <input type="radio" name="calType" value="0" checked onchange="updateLabel()">
+                    <div class="radio-icon"></div>
+                    <span>公历 (Solar)</span>
+                </label>
+                <label class="radio-label">
+                    <input type="radio" name="calType" value="1" onchange="updateLabel()">
+                    <div class="radio-icon"></div>
+                    <span>农历 (Lunar)</span>
+                </label>
+            </div>
+
+            <div class="input-wrapper">
+                <label id="date-label">出生日期</label>
+                <div class="hybrid-input-group">
+                    <!-- 这里增加了 placeholder 提示多种格式 -->
+                    <input type="text" id="birthDateText" class="date-text-input" 
+                           placeholder="如: 19990110 或 1999年1月10日">
+                    
+                    <div class="picker-trigger" title="点击选择日期">
+                        <svg class="calendar-icon-svg" viewBox="0 0 24 24">
+                            <path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zM9 14H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2zm-8 4H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2z"/>
+                        </svg>
+                        <input type="date" id="birthDatePicker" class="hidden-picker" tabindex="-1">
+                    </div>
+                </div>
+                
+                <div style="font-size: 0.75rem; color: #666; margin-top: 8px; display: none;" id="lunar-hint">
+                    * 请输入对应的农历数字 (例如: 20000205 代表 庚辰年正月初一)
+                </div>
+            </div>
+
+            <div class="input-wrapper">
+                <label>预期寿命 (岁)</label>
+                <input type="number" id="lifeSpan" placeholder="Max: 150" max="150">
+            </div>
+
+            <div id="error-msg" class="error"></div>
+            
+            <button onclick="handleStartClick()">寻找微光</button>
+        </div>
+
+        <!-- 展示面板 -->
+        <div id="display-panel" class="hidden">
+            <h1>微 光</h1>
+            <div class="subtitle">Glimmer & Time</div>
+
+            <div class="result-group">
+                <div class="group-title">时光已逝 (Time Lived)</div>
+                <div class="main-stat" id="lived-ymd"></div>
+                <div class="sub-stat" id="lived-days"></div>
+            </div>
+
+            <div class="result-group">
+                <div class="group-title">生命余额 (Remaining)</div>
+                <div class="main-stat" id="remain-ymd"></div>
+                <div class="sub-stat" id="remain-days"></div>
+            </div>
+
+            <div class="quote" id="quote-display"></div>
+
+            <div class="ticker-box">
+                实时流逝: <span id="ticker">00:00:00</span>
+            </div>
+
+            <button onclick="resetData()" class="btn-outline">重新设定</button>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. 星空背景 (保持不变) ---
+        const canvas = document.getElementById('canvas-bg');
+        const ctx = canvas.getContext('2d');
+        let width, height, stars = [];
+
+        function initCanvas() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            stars = Array.from({length: 160}, () => ({
+                x: Math.random() * width,
+                y: Math.random() * height,
+                size: Math.random() * 1.5,
+                speed: Math.random() * 0.1 + 0.02,
+                opacity: Math.random() * 0.8 + 0.2
+            }));
+        }
+
+        function animateStars() {
+            ctx.fillStyle = '#050505';
+            ctx.fillRect(0, 0, width, height);
+            ctx.fillStyle = '#fff';
+            stars.forEach(star => {
+                ctx.globalAlpha = star.opacity;
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+                ctx.fill();
+                star.y -= star.speed;
+                if(star.y < 0) { star.y = height; star.x = Math.random() * width; }
+            });
+            requestAnimationFrame(animateStars);
+        }
+        window.addEventListener('resize', initCanvas);
+        initCanvas();
+        animateStars();
+
+        // --- 2. 增强型日期解析器 ---
+        // 核心逻辑：识别 19990110, 1999年1月1日, 1999-01-01
+        function parseInputDateString(str) {
+            if (!str) return null;
+            str = str.trim();
+            
+            let y, m, d;
+            
+            // 模式1: 纯数字 8位 (YYYYMMDD) -> 19990110
+            if (/^\d{8}$/.test(str)) {
+                y = parseInt(str.substring(0, 4));
+                m = parseInt(str.substring(4, 6));
+                d = parseInt(str.substring(6, 8));
+                return { y, m, d, formatted: `${y}-${pad(m)}-${pad(d)}` };
+            }
+            
+            // 模式2: 中文格式 (YYYY年M月D日) 允许空格和不补零
+            const cnMatch = str.match(/^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})[日号]?$/);
+            if (cnMatch) {
+                y = parseInt(cnMatch[1]);
+                m = parseInt(cnMatch[2]);
+                d = parseInt(cnMatch[3]);
+                return { y, m, d, formatted: `${y}-${pad(m)}-${pad(d)}` };
+            }
+            
+            // 模式3: 标准分隔符 (YYYY-M-D, YYYY/M/D, YYYY.M.D)
+            const stdMatch = str.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+            if (stdMatch) {
+                y = parseInt(stdMatch[1]);
+                m = parseInt(stdMatch[2]);
+                d = parseInt(stdMatch[3]);
+                return { y, m, d, formatted: `${y}-${pad(m)}-${pad(d)}` };
+            }
+
+            return null;
+        }
+
+        function pad(n) { return n < 10 ? '0'+n : n; }
+
+        // --- 3. 交互逻辑 ---
+        const dateTextInput = document.getElementById('birthDateText');
+        const datePickerInput = document.getElementById('birthDatePicker');
+
+        // 日历选择 -> 填入标准格式
+        datePickerInput.addEventListener('change', (e) => {
+            if(e.target.value) {
+                dateTextInput.value = e.target.value;
+                document.getElementById('error-msg').innerText = "";
+            }
+        });
+
+        // 文本输入 -> 尝试同步日历（如果格式标准）
+        dateTextInput.addEventListener('input', (e) => {
+            const val = e.target.value;
+            // 只有当输入的是标准 YYYY-MM-DD 时才同步给 picker，否则不强制干扰
+            if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+                datePickerInput.value = val;
+            }
+        });
+
+        // --- 4. 核心业务逻辑 ---
+        const STORAGE_KEY_DATE = 'glimmer_date'; // 修改了key名以适应新app名
+        const STORAGE_KEY_SPAN = 'glimmer_span';
+        const STORAGE_KEY_TYPE = 'glimmer_type';
+        
+        let tickerInterval;
+        const quotes = [
+            "万物皆有裂痕，那是光照进来的地方。",
+            "寄蜉蝣于天地，渺沧海之一粟。",
+            "向死而生，方知生之可贵。",
+            "你所拥有的唯一时间，就是现在。",
+            "人生天地之间，若白驹过隙，忽然而已。",
+            "我们皆是星尘，终将回归宇宙的怀抱。",
+            "也许你我终将化为微光，照亮后来者的路。"
+        ];
+
+        window.addEventListener('load', () => {
+            document.getElementById('main-container').classList.add('loaded');
+            
+            const savedDate = localStorage.getItem(STORAGE_KEY_DATE);
+            const savedSpan = localStorage.getItem(STORAGE_KEY_SPAN);
+            const savedType = localStorage.getItem(STORAGE_KEY_TYPE);
+
+            if (savedType) {
+                const radios = document.getElementsByName('calType');
+                radios.forEach(r => { if (r.value === savedType) r.checked = true; });
+                updateLabel();
+            }
+
+            if (savedDate && savedSpan) {
+                // 尝试解析保存的日期，确保格式正确
+                const parsed = parseInputDateString(savedDate);
+                if (parsed) {
+                    // 使用格式化后的日期进行计算
+                    calculateAndShow(parsed.formatted, savedSpan, savedType || '0');
+                    dateTextInput.value = savedDate; // 恢复用户原始输入习惯
+                    document.getElementById('lifeSpan').value = savedSpan;
+                }
+            }
+        });
+
+        function updateLabel() {
+            const isLunar = document.querySelector('input[name="calType"]:checked').value === "1";
+            document.getElementById('lunar-hint').style.display = isLunar ? 'block' : 'none';
+            document.getElementById('date-label').innerText = isLunar ? "出生日期 (农历数字)" : "出生日期 (公历)";
+        }
+
+        function getDiffYMD(startDate, endDate) {
+            let years = endDate.getFullYear() - startDate.getFullYear();
+            let months = endDate.getMonth() - startDate.getMonth();
+            let days = endDate.getDate() - startDate.getDate();
+            if (days < 0) {
+                months--;
+                let prevMonth = new Date(endDate.getFullYear(), endDate.getMonth(), 0);
+                days += prevMonth.getDate();
+            }
+            if (months < 0) {
+                years--;
+                months += 12;
+            }
+            return { years, months, days };
+        }
+
+        function handleStartClick() {
+            const rawDateInput = dateTextInput.value;
+            const lifeSpan = document.getElementById('lifeSpan').value;
+            const calType = document.querySelector('input[name="calType"]:checked').value;
+
+            // 1. 调用增强解析器
+            const parsedDate = parseInputDateString(rawDateInput);
+
+            if (!parsedDate) {
+                showError("日期格式不正确，请尝试 19990110 或 1999年1月10日");
+                return;
+            }
+            
+            // 校验日期的合法性 (例如月份不能是13)
+            if (parsedDate.m < 1 || parsedDate.m > 12 || parsedDate.d < 1 || parsedDate.d > 31) {
+                showError("请输入有效的月份或日期");
+                return;
+            }
+
+            if (!lifeSpan) {
+                showError("请填写预期寿命");
+                return;
+            }
+            
+            // 2. 传入标准格式 (YYYY-MM-DD) 进行计算
+            const success = calculateAndShow(parsedDate.formatted, lifeSpan, calType);
+            
+            if (success) {
+                // 保存用户输入的原始字符串，还是保存标准格式？
+                // 建议保存原始输入，体验更好，或者保存标准格式方便下次读取。这里保存原始值。
+                localStorage.setItem(STORAGE_KEY_DATE, rawDateInput);
+                localStorage.setItem(STORAGE_KEY_SPAN, lifeSpan);
+                localStorage.setItem(STORAGE_KEY_TYPE, calType);
+            }
+        }
+
+        function calculateAndShow(dateStr, spanStr, typeStr) {
+            const lifeSpan = parseInt(spanStr);
+            
+            if (lifeSpan > 150) {
+                showError("生命的极限暂为 150 岁。");
+                return false;
+            }
+            if (lifeSpan <= 0) {
+                showError("生命需要长度。");
+                return false;
+            }
+
+            let birthDate;
+            const parts = dateStr.split('-');
+            const y = parseInt(parts[0]);
+            const m = parseInt(parts[1]);
+            const d = parseInt(parts[2]);
+
+            try {
+                if (typeStr === "1") {
+                    // 农历
+                    if (typeof Lunar === 'undefined') {
+                        showError("正在加载历法库，请稍后重试...");
+                        return false;
+                    }
+                    const lunar = Lunar.fromYmd(y, m, d);
+                    const solar = lunar.getSolar();
+                    birthDate = new Date(solar.getYear(), solar.getMonth() - 1, solar.getDay());
+                } else {
+                    // 公历
+                    birthDate = new Date(y, m - 1, d);
+                }
+            } catch (e) {
+                showError("无效的日期。");
+                return false;
+            }
+
+            const now = new Date();
+            if (birthDate > now) {
+                showError("未来尚未到来，请修正出生日期。");
+                return false;
+            }
+
+            showError(""); 
+
+            const deathDate = new Date(birthDate);
+            deathDate.setFullYear(birthDate.getFullYear() + lifeSpan);
+
+            // 计算
+            const livedYMD = getDiffYMD(birthDate, now);
+            const livedTotalDays = Math.floor((now - birthDate) / (1000 * 60 * 60 * 24));
+
+            let remainYMD = { years: 0, months: 0, days: 0 };
+            let remainTotalDays = 0;
+            let isDead = false;
+
+            if (deathDate > now) {
+                remainYMD = getDiffYMD(now, deathDate);
+                remainTotalDays = Math.floor((deathDate - now) / (1000 * 60 * 60 * 24));
+            } else {
+                isDead = true;
+            }
+
+            // 渲染
+            document.getElementById('setup-panel').classList.add('hidden');
+            document.getElementById('display-panel').classList.remove('hidden');
+
+            document.getElementById('lived-ymd').innerHTML = 
+                `${livedYMD.years}<span class="unit-cn">年</span>` + 
+                `${livedYMD.months}<span class="unit-cn">月</span>` + 
+                `${livedYMD.days}<span class="unit-cn">天</span>`;
+            document.getElementById('lived-days').innerText = `即 ${livedTotalDays.toLocaleString()} 天`;
+
+            if (!isDead) {
+                document.getElementById('remain-ymd').innerHTML = 
+                    `${remainYMD.years}<span class="unit-cn">年</span>` + 
+                    `${remainYMD.months}<span class="unit-cn">月</span>` + 
+                    `${remainYMD.days}<span class="unit-cn">天</span>`;
+                document.getElementById('remain-days').innerText = `即 ${remainTotalDays.toLocaleString()} 天`;
+            } else {
+                document.getElementById('remain-ymd').innerHTML = "旅程已结束";
+                document.getElementById('remain-days').innerText = "化作微光，回归星海";
+            }
+
+            document.getElementById('quote-display').innerText = quotes[Math.floor(Math.random() * quotes.length)];
+
+            startTicker(deathDate);
+            return true;
+        }
+
+        function startTicker(deathDate) {
+            if (tickerInterval) clearInterval(tickerInterval);
+            
+            const tick = () => {
+                const current = new Date();
+                const diff = deathDate - current;
+                if (diff <= 0) {
+                    document.getElementById('ticker').innerText = "00:00:00";
+                    clearInterval(tickerInterval);
+                    return;
+                }
+                const h = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+                const min = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+                const s = Math.floor((diff % (1000 * 60)) / 1000);
+                const pad = n => n < 10 ? '0'+n : n;
+                document.getElementById('ticker').innerText = `${pad(h)}:${pad(min)}:${pad(s)}`;
+            };
+            
+            tick();
+            tickerInterval = setInterval(tick, 1000);
+        }
+
+        function resetData() {
+            localStorage.removeItem(STORAGE_KEY_DATE);
+            localStorage.removeItem(STORAGE_KEY_SPAN);
+            
+            clearInterval(tickerInterval);
+            
+            document.getElementById('display-panel').classList.add('hidden');
+            document.getElementById('setup-panel').classList.remove('hidden');
+            
+            dateTextInput.value = "";
+            datePickerInput.value = "";
+            document.getElementById('lifeSpan').value = "";
+            showError("");
+        }
+
+        function showError(msg) {
+            document.getElementById('error-msg').innerText = msg;
+        }
+    </script>
+</body>
+</html>
